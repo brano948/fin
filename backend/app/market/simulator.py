@@ -49,18 +49,52 @@ def _build_correlation_matrix(tickers: list[str]) -> np.ndarray:
     return corr
 
 
+# Parameters for tickers that have no entry in TICKER_CONFIG (user-added).
+DEFAULT_DRIFT = 0.08
+DEFAULT_VOL = 0.30
+UNKNOWN_SEED_RANGE = (50.0, 300.0)
+
+
+def _config_for(ticker: str) -> dict:
+    return TICKER_CONFIG.get(ticker) or {"drift": DEFAULT_DRIFT, "vol": DEFAULT_VOL}
+
+
 class Simulator(MarketDataProvider):
     """GBM-based market data simulator."""
 
-    def __init__(self):
+    def __init__(self, tickers=None, ticker_source=None):
+        super().__init__(
+            TICKER_CONFIG.keys() if tickers is None else tickers, ticker_source
+        )
         self._task: asyncio.Task | None = None
-        self._tickers = list(TICKER_CONFIG.keys())
-        self._prices = {t: cfg["seed"] for t, cfg in TICKER_CONFIG.items()}
+        self._order: list[str] = sorted(self._tickers)
+        self._prices: dict[str, float] = {}
+        for t in self._order:
+            self._prices[t] = self._seed_price(t)
         self._dt = UPDATE_INTERVAL / (252 * 6.5 * 3600)  # fraction of trading year
+        self._rebuild_cholesky()
 
-        # Precompute Cholesky decomposition for correlated random draws
-        corr = _build_correlation_matrix(self._tickers)
-        self._cholesky = np.linalg.cholesky(corr)
+    @staticmethod
+    def _seed_price(ticker: str) -> float:
+        cfg = TICKER_CONFIG.get(ticker)
+        if cfg:
+            return cfg["seed"]
+        return round(random.uniform(*UNKNOWN_SEED_RANGE), 2)
+
+    def _rebuild_cholesky(self) -> None:
+        """Precompute Cholesky decomposition for correlated random draws."""
+        corr = _build_correlation_matrix(self._order)
+        self._cholesky = np.linalg.cholesky(corr) if self._order else None
+
+    def _on_tickers_changed(self, added: set[str], removed: set[str]) -> None:
+        for t in removed:
+            self._prices.pop(t, None)
+            price_cache.remove(t)
+        for t in added:
+            self._prices[t] = self._seed_price(t)
+            price_cache.update(t, self._prices[t])
+        self._order = sorted(self._tickers)
+        self._rebuild_cholesky()
 
     async def start(self) -> None:
         """Start the simulation loop."""
@@ -77,22 +111,26 @@ class Simulator(MarketDataProvider):
                 await self._task
             except asyncio.CancelledError:
                 pass
+            self._task = None
 
     async def _run(self) -> None:
         """Main simulation loop."""
         while True:
+            await self.refresh_tickers()
             self._step()
             await asyncio.sleep(UPDATE_INTERVAL)
 
     def _step(self) -> None:
         """Advance all prices by one GBM step with correlation."""
-        n = len(self._tickers)
+        if not self._order:
+            return
+        n = len(self._order)
         # Correlated normal draws
         z_independent = np.random.standard_normal(n)
         z_correlated = self._cholesky @ z_independent
 
-        for i, ticker in enumerate(self._tickers):
-            cfg = TICKER_CONFIG[ticker]
+        for i, ticker in enumerate(self._order):
+            cfg = _config_for(ticker)
             drift = cfg["drift"]
             vol = cfg["vol"]
             s = self._prices[ticker]

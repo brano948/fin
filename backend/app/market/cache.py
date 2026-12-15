@@ -7,7 +7,7 @@ from app.market.models import PriceUpdate
 
 
 class PriceCache:
-    """Thread-safe in-memory cache of latest prices per ticker."""
+    """In-memory cache of latest prices per ticker (single event loop)."""
 
     def __init__(self):
         self._prices: dict[str, PriceUpdate] = {}
@@ -16,8 +16,10 @@ class PriceCache:
     def update(self, ticker: str, price: float) -> PriceUpdate:
         """Update price for a ticker and return the PriceUpdate."""
         prev = self._prices.get(ticker)
+        price = round(price, 2)
         previous_price = prev.price if prev else price
 
+        # Compare rounded values so direction always agrees with what clients see.
         if price > previous_price:
             direction = "up"
         elif price < previous_price:
@@ -27,8 +29,8 @@ class PriceCache:
 
         update = PriceUpdate(
             ticker=ticker,
-            price=round(price, 2),
-            previous_price=round(previous_price, 2),
+            price=price,
+            previous_price=previous_price,
             timestamp=datetime.now(timezone.utc).isoformat(),
             direction=direction,
         )
@@ -36,6 +38,10 @@ class PriceCache:
         self._event.set()
         self._event.clear()
         return update
+
+    def remove(self, ticker: str) -> None:
+        """Forget a ticker (no longer tracked)."""
+        self._prices.pop(ticker, None)
 
     def get_all(self) -> list[PriceUpdate]:
         """Return latest prices for all tickers."""
