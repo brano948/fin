@@ -14,11 +14,12 @@ vi.mock("recharts", () => ({
 // Mock lightweight-charts
 vi.mock("lightweight-charts", () => ({
   createChart: () => ({
-    addLineSeries: () => ({ setData: vi.fn(), update: vi.fn() }),
+    addSeries: () => ({ setData: vi.fn(), update: vi.fn() }),
     timeScale: () => ({ fitContent: vi.fn() }),
     applyOptions: vi.fn(),
     remove: vi.fn(),
   }),
+  LineSeries: "LineSeries",
   ColorType: { Solid: 0 },
   LineType: { Simple: 0 },
 }));
