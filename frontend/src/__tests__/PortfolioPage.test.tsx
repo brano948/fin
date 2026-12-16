@@ -30,11 +30,21 @@ class MockEventSource {
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
   close = vi.fn();
+  addEventListener = vi.fn();
+  removeEventListener = vi.fn();
   constructor() {
     setTimeout(() => this.onopen?.(), 0);
   }
 }
 vi.stubGlobal("EventSource", MockEventSource);
+
+// jsdom has no ResizeObserver; MainChart uses it for resize handling
+class MockResizeObserver {
+  observe = vi.fn();
+  unobserve = vi.fn();
+  disconnect = vi.fn();
+}
+vi.stubGlobal("ResizeObserver", MockResizeObserver);
 
 // Mock api module
 vi.mock("@/lib/api", () => ({
