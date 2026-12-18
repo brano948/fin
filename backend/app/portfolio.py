@@ -11,6 +11,8 @@ from app.market.cache import price_cache
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
 
+QUANTITY_EPSILON = 1e-9
+
 
 class TradeRequest(BaseModel):
     ticker: str
@@ -195,7 +197,9 @@ async def execute_trade(body: TradeRequest):
                 )
 
             new_qty = existing["quantity"] - quantity
-            if new_qty == 0:
+            # Float arithmetic can leave residue (e.g. 0.1 + 0.2 - 0.3 ~= 5.5e-17);
+            # treat anything below this threshold as a fully closed position.
+            if abs(new_qty) < QUANTITY_EPSILON:
                 await db.execute(
                     "DELETE FROM positions WHERE user_id = 'default' AND ticker = ?",
                     (ticker,),
