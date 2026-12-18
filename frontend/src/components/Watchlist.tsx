@@ -10,6 +10,8 @@ interface WatchlistProps {
   priceHistory: Record<string, { price: number }[]>;
   selectedTicker: string | null;
   onSelectTicker: (ticker: string) => void;
+  /** Bump to re-fetch the watchlist (e.g. after the AI changed it). */
+  refreshToken?: number;
 }
 
 export default function Watchlist({
@@ -17,15 +19,29 @@ export default function Watchlist({
   priceHistory,
   selectedTicker,
   onSelectTicker,
+  refreshToken = 0,
 }: WatchlistProps) {
   const [tickers, setTickers] = useState<string[]>([]);
   const [newTicker, setNewTicker] = useState("");
 
   useEffect(() => {
-    api.getWatchlist().then((items) => {
-      setTickers(items.map((i) => i.ticker));
-    }).catch(() => {});
-  }, []);
+    let cancelled = false;
+    api
+      .getWatchlist()
+      .then((items) => {
+        if (cancelled) return;
+        const list = items.map((i) => i.ticker);
+        setTickers(list);
+        // Default the main chart to the first ticker.
+        if (!selectedTicker && list.length > 0) onSelectTicker(list[0]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // selectedTicker/onSelectTicker intentionally omitted: only (re)load on mount / refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken]);
 
   const addTicker = useCallback(() => {
     const t = newTicker.trim().toUpperCase();
@@ -113,19 +129,22 @@ function WatchlistRow({
   onRemove,
 }: WatchlistRowProps) {
   const rowRef = useRef<HTMLTableRowElement>(null);
-  const prevDirection = useRef<string | null>(null);
+  const lastPrice = useRef<number | null>(null);
 
+  // Flash only when the price actually changes (the stream re-sends unchanged
+  // prices every tick), including consecutive moves in the same direction.
   useEffect(() => {
-    if (!priceData || !rowRef.current) return;
-    const dir = priceData.direction;
-    if (dir === "flat" || dir === prevDirection.current) return;
-    prevDirection.current = dir;
-
     const el = rowRef.current;
+    const p = priceData?.price;
+    if (!el || p == null) return;
+    const prev = lastPrice.current;
+    lastPrice.current = p;
+    if (prev == null || p === prev) return;
+
     el.classList.remove("flash-up", "flash-down", "flash-fade");
-    // Force reflow
+    // Force reflow so the animation restarts
     void el.offsetWidth;
-    el.classList.add(dir === "up" ? "flash-up" : "flash-down");
+    el.classList.add(p > prev ? "flash-up" : "flash-down");
 
     const timer = setTimeout(() => {
       el.classList.remove("flash-up", "flash-down");
@@ -133,7 +152,7 @@ function WatchlistRow({
     }, 50);
 
     return () => clearTimeout(timer);
-  }, [priceData]);
+  }, [priceData?.price]);
 
   const price = priceData?.price;
   const prevPrice = priceData?.previous_price;

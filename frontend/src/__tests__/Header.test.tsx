@@ -38,4 +38,15 @@ describe("Header", () => {
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading).toHaveTextContent("FinAlly");
   });
+
+  it.each([
+    ["connected", "bg-green"],
+    ["reconnecting", "bg-accent-yellow"],
+    ["disconnected", "bg-red"],
+  ] as const)("uses the %s status dot color %s", (status, cls) => {
+    const { container } = render(
+      <Header totalValue={1} cashBalance={1} connectionStatus={status} />
+    );
+    expect(container.querySelector(".rounded-full")).toHaveClass(cls);
+  });
 });

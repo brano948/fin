@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createChart, type IChartApi, type ISeriesApi, ColorType, LineSeries } from "lightweight-charts";
+import { createChart, type IChartApi, type ISeriesApi, type UTCTimestamp, ColorType, LineSeries } from "lightweight-charts";
 
 interface MainChartProps {
   ticker: string | null;
@@ -76,10 +76,16 @@ export default function MainChart({ ticker, priceHistory }: MainChartProps) {
     if (!seriesRef.current || !ticker) return;
 
     const history = priceHistory[ticker] ?? [];
-    const data = history.map((p) => ({
-      time: Math.floor(new Date(p.time).getTime() / 1000) as import("lightweight-charts").UTCTimestamp,
-      value: p.price,
-    }));
+    // lightweight-charts needs strictly ascending, unique times. Ticks arrive
+    // every ~500ms but time resolution is 1s, so keep the last point per second.
+    const data: { time: UTCTimestamp; value: number }[] = [];
+    for (const p of history) {
+      const time = Math.floor(new Date(p.time).getTime() / 1000) as UTCTimestamp;
+      if (Number.isNaN(time)) continue;
+      const last = data[data.length - 1];
+      if (last && time === last.time) last.value = p.price;
+      else if (!last || time > last.time) data.push({ time, value: p.price });
+    }
 
     seriesRef.current.setData(data);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Header from "@/components/Header";
 import Panel from "@/components/Panel";
 import ChatPanel from "@/components/ChatPanel";
@@ -43,11 +43,27 @@ export default function Home() {
   const { prices, connectionStatus, priceHistory } = useMarketData();
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const { portfolio, refresh: refreshPortfolio } = usePortfolio();
+  const [watchlistToken, setWatchlistToken] = useState(0);
+  const refreshAll = useCallback(() => {
+    refreshPortfolio();
+    setWatchlistToken((n) => n + 1);
+  }, [refreshPortfolio]);
+
+  // Live total: cash + positions marked at the latest streamed price.
+  const liveTotal = useMemo(
+    () =>
+      portfolio.cash_balance +
+      portfolio.positions.reduce(
+        (sum, p) => sum + p.quantity * (prices[p.ticker]?.price ?? p.current_price),
+        0,
+      ),
+    [portfolio, prices],
+  );
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <Header
-        totalValue={portfolio.total_value}
+        totalValue={portfolio.positions.length > 0 ? liveTotal : portfolio.total_value}
         cashBalance={portfolio.cash_balance}
         connectionStatus={connectionStatus}
       />
@@ -64,6 +80,7 @@ export default function Home() {
                 priceHistory={priceHistory}
                 selectedTicker={selectedTicker}
                 onSelectTicker={setSelectedTicker}
+                refreshToken={watchlistToken}
               />
             </Panel>
 
@@ -96,7 +113,7 @@ export default function Home() {
         </div>
 
         {/* Chat sidebar */}
-        <ChatPanel onDataRefresh={refreshPortfolio} />
+        <ChatPanel onDataRefresh={refreshAll} />
       </div>
     </div>
   );

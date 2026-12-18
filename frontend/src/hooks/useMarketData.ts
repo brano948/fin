@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useState } from "react";
 import type { ConnectionStatus } from "@/components/Header";
 
 export interface PriceUpdate {
@@ -14,73 +14,80 @@ export interface PriceUpdate {
 export type PriceMap = Record<string, PriceUpdate>;
 export type PriceHistory = Record<string, { price: number; time: string }[]>;
 
-const MAX_HISTORY = 500;
+export const MAX_HISTORY = 500;
+const RECONNECT_DELAY_MS = 3000;
 
 export function useMarketData() {
   const [prices, setPrices] = useState<PriceMap>({});
-  const [status, setStatus] = useState<ConnectionStatus>("disconnected");
-  const historyRef = useRef<PriceHistory>({});
-  const [historyVersion, setHistoryVersion] = useState(0);
-  const esRef = useRef<EventSource | null>(null);
+  const [connectionStatus, setStatus] = useState<ConnectionStatus>("disconnected");
+  const [priceHistory, setPriceHistory] = useState<PriceHistory>({});
 
-  const connect = useCallback(() => {
-    if (esRef.current) {
-      esRef.current.close();
-    }
-
-    const es = new EventSource("/api/stream/prices");
-    esRef.current = es;
-
-    es.onopen = () => {
-      setStatus("connected");
-    };
+  useEffect(() => {
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
 
     const onPrice = (event: MessageEvent) => {
-      const data = JSON.parse(event.data) as PriceUpdate | PriceUpdate[];
+      let data: PriceUpdate | PriceUpdate[];
+      try {
+        data = JSON.parse(event.data) as PriceUpdate | PriceUpdate[];
+      } catch {
+        return; // ignore malformed event
+      }
       const updates = Array.isArray(data) ? data : [data];
+      if (updates.length === 0) return;
 
       setPrices((prev) => {
         const next = { ...prev };
-        for (const u of updates) {
-          next[u.ticker] = u;
-        }
+        for (const u of updates) next[u.ticker] = u;
         return next;
       });
 
-      // Accumulate history
-      const h = historyRef.current;
-      for (const u of updates) {
-        if (!h[u.ticker]) h[u.ticker] = [];
-        h[u.ticker].push({ price: u.price, time: u.timestamp });
-        if (h[u.ticker].length > MAX_HISTORY) {
-          h[u.ticker] = h[u.ticker].slice(-MAX_HISTORY);
+      // Sparkline / chart history, accumulated since page load. Immutable
+      // updates so consumers (effects, recharts) see new references.
+      setPriceHistory((prev) => {
+        const next = { ...prev };
+        for (const u of updates) {
+          const series = [
+            ...(next[u.ticker] ?? []),
+            { price: u.price, time: u.timestamp },
+          ];
+          next[u.ticker] =
+            series.length > MAX_HISTORY ? series.slice(-MAX_HISTORY) : series;
         }
-      }
-      setHistoryVersion((v) => v + 1);
+        return next;
+      });
     };
 
-    es.addEventListener("price", onPrice as EventListener);
-
-    es.onerror = () => {
+    const connect = () => {
+      if (disposed) return;
       setStatus("reconnecting");
+      const source = new EventSource("/api/stream/prices");
+      es = source;
+
+      source.onopen = () => setStatus("connected");
+      source.addEventListener("price", onPrice as EventListener);
+      source.onerror = () => {
+        if (source.readyState === EventSource.CLOSED) {
+          // Browser gave up (e.g. non-200 response): show red and retry ourselves.
+          setStatus("disconnected");
+          source.close();
+          if (!disposed) retryTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+        } else {
+          // Browser is auto-retrying.
+          setStatus("reconnecting");
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      es?.close();
     };
   }, []);
 
-  useEffect(() => {
-    connect();
-    return () => {
-      esRef.current?.close();
-    };
-  }, [connect]);
-
-  // Snapshot ref into a render-safe value keyed on historyVersion
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const priceHistory = useMemo(() => historyRef.current, [historyVersion]);
-
-  return {
-    prices,
-    connectionStatus: status,
-    priceHistory,
-    historyVersion,
-  };
+  return { prices, connectionStatus, priceHistory };
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock recharts
@@ -29,8 +29,11 @@ class MockEventSource {
   onopen: (() => void) | null = null;
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
+  static handlers: Record<string, (e: MessageEvent) => void> = {};
   close = vi.fn();
-  addEventListener = vi.fn();
+  addEventListener = vi.fn((type: string, fn: (e: MessageEvent) => void) => {
+    MockEventSource.handlers[type] = fn;
+  });
   removeEventListener = vi.fn();
   constructor() {
     setTimeout(() => this.onopen?.(), 0);
@@ -111,6 +114,28 @@ describe("Portfolio Page Integration", () => {
     // AAPL appears in both heatmap and positions table
     const tickers = await screen.findAllByText("AAPL");
     expect(tickers.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("updates the header total live from streamed prices", async () => {
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      cash_balance: 8000.0,
+      total_value: 10000.0,
+      positions: [
+        { ticker: "AAPL", quantity: 10, avg_cost: 200, current_price: 200, unrealized_pnl: 0, pnl_percent: 0 },
+      ],
+    });
+    render(<Home />);
+    expect(await screen.findByText("$10,000.00")).toBeInTheDocument();
+
+    act(() => {
+      MockEventSource.handlers.price({
+        data: JSON.stringify({
+          ticker: "AAPL", price: 210, previous_price: 200,
+          timestamp: "2026-01-01T00:00:00Z", direction: "up",
+        }),
+      } as MessageEvent);
+    });
+    expect(await screen.findByText("$10,100.00")).toBeInTheDocument();
   });
 
   it("refreshes portfolio after trade execution", async () => {

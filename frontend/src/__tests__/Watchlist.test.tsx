@@ -131,4 +131,79 @@ describe("Watchlist", () => {
     expect(within(thead).getByText("Price")).toBeInTheDocument();
     expect(within(thead).getByText("Chg%")).toBeInTheDocument();
   });
+
+  it("removes a ticker via the x button without selecting it", async () => {
+    vi.mocked(api.getWatchlist).mockResolvedValue([{ ticker: "AAPL" }]);
+    const onSelect = vi.fn();
+    render(
+      <Watchlist prices={basePrices} priceHistory={{}} selectedTicker="AAPL" onSelectTicker={onSelect} />
+    );
+    await screen.findByText("AAPL");
+    fireEvent.click(screen.getByTitle("Remove"));
+    expect(api.removeTicker).toHaveBeenCalledWith("AAPL");
+    await waitFor(() => expect(screen.queryByText("AAPL")).not.toBeInTheDocument());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("rolls back an optimistic add when the API fails", async () => {
+    vi.mocked(api.addTicker).mockRejectedValueOnce(new Error("409"));
+    render(
+      <Watchlist prices={{}} priceHistory={{}} selectedTicker="X" onSelectTicker={vi.fn()} />
+    );
+    const input = screen.getByPlaceholderText("Add ticker");
+    fireEvent.change(input, { target: { value: "dup" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(api.addTicker).toHaveBeenCalledWith("DUP"));
+    await waitFor(() => expect(screen.queryByText("DUP")).not.toBeInTheDocument());
+  });
+
+  it("selects the first ticker by default when nothing is selected", async () => {
+    vi.mocked(api.getWatchlist).mockResolvedValue([{ ticker: "AAPL" }, { ticker: "MSFT" }]);
+    const onSelect = vi.fn();
+    render(
+      <Watchlist prices={{}} priceHistory={{}} selectedTicker={null} onSelectTicker={onSelect} />
+    );
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("AAPL"));
+  });
+
+  it("re-fetches the watchlist when refreshToken changes", async () => {
+    vi.mocked(api.getWatchlist).mockResolvedValue([{ ticker: "AAPL" }]);
+    const { rerender } = render(
+      <Watchlist prices={{}} priceHistory={{}} selectedTicker="AAPL" onSelectTicker={vi.fn()} refreshToken={0} />
+    );
+    await screen.findByText("AAPL");
+    vi.mocked(api.getWatchlist).mockResolvedValue([{ ticker: "AAPL" }, { ticker: "NVDA" }]);
+    rerender(
+      <Watchlist prices={{}} priceHistory={{}} selectedTicker="AAPL" onSelectTicker={vi.fn()} refreshToken={1} />
+    );
+    expect(await screen.findByText("NVDA")).toBeInTheDocument();
+  });
+
+  it("flashes the row only when the price changes, and fades", async () => {
+    vi.mocked(api.getWatchlist).mockResolvedValue([{ ticker: "AAPL" }]);
+    const mk = (price: number, prev: number) => ({
+      AAPL: { ...basePrices.AAPL, price, previous_price: prev, direction: (price > prev ? "up" : price < prev ? "down" : "flat") as "up" | "down" | "flat" },
+    });
+    const props = { priceHistory: {}, selectedTicker: "AAPL", onSelectTicker: vi.fn() };
+    const { rerender } = render(<Watchlist prices={mk(100, 100)} {...props} />);
+    const cell = await screen.findByText("AAPL");
+    const row = cell.closest("tr")!;
+    expect(row.className).not.toMatch(/flash-/);
+
+    rerender(<Watchlist prices={mk(101, 100)} {...props} />);
+    expect(row).toHaveClass("flash-up");
+    await waitFor(() => expect(row).toHaveClass("flash-fade"));
+    expect(row).not.toHaveClass("flash-up");
+
+    // identical re-send: no new flash
+    rerender(<Watchlist prices={mk(101, 100)} {...props} />);
+    expect(row).not.toHaveClass("flash-up");
+
+    // second consecutive uptick flashes again; then a downtick flashes red
+    rerender(<Watchlist prices={mk(102, 101)} {...props} />);
+    expect(row).toHaveClass("flash-up");
+    rerender(<Watchlist prices={mk(99, 102)} {...props} />);
+    expect(row).toHaveClass("flash-down");
+    expect(row).not.toHaveClass("flash-up");
+  });
 });
