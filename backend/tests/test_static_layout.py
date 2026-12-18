@@ -35,3 +35,11 @@ def test_dockerfile_matches_static_and_db_layout():
 def test_compose_uses_named_volume_on_app_db():
     compose = (REPO_ROOT / "docker-compose.yml").read_text()
     assert "finally-data:/app/db" in compose
+
+
+def test_compose_and_scripts_mount_settings_read_only():
+    start = (REPO_ROOT / "scripts" / "start_mac.sh").read_text()
+    assert ".claude/settings.json\"):/root/.claude/settings.json:ro" in start
+    assert "host_path" in start
+    assert "podman" in start
+    assert "docker" not in start.lower().replace("docker-compose", "")
