@@ -4,17 +4,17 @@ A simulated trading workstation with live streaming prices, a portfolio, and an 
 
 The full contract lives in [`SPEC.md`](SPEC.md) (mirrored for agents in [`planning/PLAN.md`](planning/PLAN.md)).
 
-## Quick start (Docker)
+## Quick start (Podman)
 
 ```bash
-cp .env.example .env          # add OPENROUTER_API_KEY to enable chat
+cp .env.example .env          # optional: MASSIVE_API_KEY, LLM_MOCK
 scripts/start_mac.sh          # macOS / Linux   (add --build to rebuild, --no-open to skip browser)
 # .\scripts\start_windows.ps1 # Windows PowerShell (-Build, -NoOpen)
 ```
 
-Open http://localhost:8000. Stop with `scripts/stop_mac.sh` (or `stop_windows.ps1`). Stopping removes the container but keeps the `finally-data` volume, so your portfolio persists. To wipe data: `docker volume rm finally-data`.
+Open http://localhost:8000. Stop with `scripts/stop_mac.sh` (or `stop_windows.ps1`). Stopping removes the container but keeps the `finally-data` volume, so your portfolio persists. To wipe data: `podman volume rm finally-data`.
 
-Equivalent with compose: `docker compose up --build -d` / `docker compose down`.
+Equivalent with compose: `podman compose up --build -d` / `podman compose down`.
 
 ## Configuration
 
@@ -22,7 +22,7 @@ See [`.env.example`](.env.example):
 
 | Variable | Purpose |
 |---|---|
-| `OPENROUTER_API_KEY` | LLM chat (required for real chat) |
+| `~/.claude/settings.json` (env block) | Claude credentials for LLM chat; mounted read-only into the container |
 | `MASSIVE_API_KEY` | Optional real market data; simulator is used when empty |
 | `LLM_MOCK` | `true` for deterministic mock LLM responses (tests) |
 
@@ -35,7 +35,7 @@ cd frontend && npm run dev                  # dev server, proxies /api to :8000
 cd backend && uv run uvicorn app.main:app --reload
 ```
 
-E2E tests (Playwright) run via `docker compose -f docker-compose.test.yml up --build`.
+E2E tests (Playwright) run via `podman compose -f docker-compose.test.yml up --build`.
 
 ## Layout
 

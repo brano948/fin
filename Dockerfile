@@ -21,7 +21,7 @@ ENV PYTHONUNBUFFERED=1 \
     UV_PYTHON_DOWNLOADS=never \
     DB_PATH=/app/db/finally.db
 
-# curl is used by container healthchecks (see docker-compose.test.yml)
+# curl is used by container healthchecks (see docker-compose.test.yml; podman-compose compatible)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*

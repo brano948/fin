@@ -5,12 +5,13 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from litellm import acompletion
 
 from app.database import get_db
+from app.llm_settings import LLMConfigError, load_llm_settings
 
 router = APIRouter()
 
@@ -332,18 +333,30 @@ async def _execute_watchlist_change(db, ticker: str, action: str) -> str | None:
 
 
 async def _call_llm(messages: list[dict]) -> ChatResponse:
-    """Call LLM via LiteLLM -> OpenRouter and parse structured response."""
+    """Call Claude via LiteLLM (anthropic provider) and parse the structured response.
+
+    Credentials and model come from ~/.claude/settings.json (see llm_settings).
+    """
+    cfg = load_llm_settings()
     response = await acompletion(
-        model="openrouter/openai/gpt-oss-120b",
+        model=f"anthropic/{cfg.model}",
+        api_key=cfg.api_key,
+        api_base=cfg.base_url,
         messages=messages,
-        extra_body={
-            "response_format": {"type": "json_object"},
-        },
     )
 
     content = response.choices[0].message.content
-    parsed = json.loads(content)
+    parsed = json.loads(_strip_json_fence(content))
     return ChatResponse(**parsed)
+
+
+def _strip_json_fence(content: str) -> str:
+    """Claude may wrap JSON in a ```json fence; remove it if present."""
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    return text.strip()
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +373,12 @@ async def chat(req: ChatRequest):
         if os.environ.get("LLM_MOCK", "").lower() == "true":
             result = _mock_response(req.message)
         else:
+            # Fail with a clear message if Claude credentials are missing
+            try:
+                load_llm_settings()
+            except LLMConfigError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from None
+
             # Build LLM messages
             portfolio_ctx = await _load_portfolio_context(db)
             history = await _load_history(db)
