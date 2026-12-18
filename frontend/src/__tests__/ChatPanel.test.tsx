@@ -183,4 +183,21 @@ describe("ChatPanel", () => {
       expect(screen.getByText("Added TSLA to watchlist")).toBeInTheDocument();
     });
   });
+
+  it("shows sell and removal confirmations inline", async () => {
+    vi.mocked(api.chat).mockResolvedValue({
+      message: "Done.",
+      trades: [{ ticker: "NVDA", side: "sell", quantity: 3 }],
+      watchlist_changes: [{ ticker: "TSLA", action: "remove" }],
+    });
+
+    render(<ChatPanel />);
+    fireEvent.change(screen.getByPlaceholderText("Message..."), { target: { value: "Sell" } });
+    fireEvent.click(screen.getByText("Send"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Sold 3 NVDA")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Removed TSLA from watchlist")).toBeInTheDocument();
+  });
 });
