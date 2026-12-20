@@ -118,3 +118,21 @@ async def test_chat_fallback(client):
     resp = await client.post("/api/chat", json={"message": "random nonsense xyz"})
     data = resp.json()
     assert "trade" in data["message"].lower() or "portfolio" in data["message"].lower()
+
+
+async def test_chat_trade_records_post_trade_snapshot(client, db):
+    """SPEC section 7: a chat-executed trade must write a portfolio snapshot."""
+    import aiosqlite
+    import app.database as database
+
+    before = None
+    async with aiosqlite.connect(database.DB_PATH) as conn:
+        cur = await conn.execute("SELECT COUNT(*) FROM portfolio_snapshots")
+        before = (await cur.fetchone())[0]
+    resp = await client.post("/api/chat", json={"message": "buy some AAPL"})
+    assert resp.status_code == 200
+    assert resp.json()["trades"], "mock buy should execute a trade"
+    async with aiosqlite.connect(database.DB_PATH) as conn:
+        cur = await conn.execute("SELECT COUNT(*) FROM portfolio_snapshots")
+        after = (await cur.fetchone())[0]
+    assert after == before + 1

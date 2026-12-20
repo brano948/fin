@@ -12,6 +12,7 @@ from litellm import acompletion
 
 from app.database import get_db
 from app.llm_settings import LLMConfigError, load_llm_settings
+from app.portfolio import take_snapshot
 
 router = APIRouter()
 
@@ -292,6 +293,8 @@ async def _execute_trade(
         "VALUES (?, 'default', ?, ?, ?, ?, ?)",
         (str(uuid.uuid4()), ticker, side, quantity, price, now),
     )
+    # SPEC section 7: snapshot immediately after each trade, including chat-executed ones
+    await take_snapshot(db)
     await db.commit()
     return None
 
